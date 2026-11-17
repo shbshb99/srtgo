@@ -23,6 +23,11 @@ SERVER_VERSION = 4   # 올리면 봇이 옛 통로를 /quit 로 끄고 예약작
 PROFILE_ROOT = os.environ.get("SCRAPE_PROFILE_ROOT", r"C:\shb-run\browser\scrape_profiles")
 LIST_HOST_PATH = "korail.com/ticket/search"
 NOTICE_SEL = ".layerWrap.emer_pop %s >> visible=true"
+STATION_STATE_JS = r"""(() => { const vis = e => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
+  const a = document.activeElement;
+  return JSON.stringify({search: [...document.querySelectorAll('input[name=searchTxt]')].map(i => [vis(i), i.value]),
+    focus: a ? (a.name || a.className || a.tagName) : null,
+    pops: [...document.querySelectorAll('.layerWrap')].filter(vis).map(e => e.className).slice(0, 3)}); })()"""
 LOOKUP_BTN = ".btn_lookup"
 RESUME_ACTIONS = [{"press": "F5"}, {"wait_for": "li.tckList", "timeout": 20000}]
 REST_MID = [40, 160]       # 클릭 뒤 쉼(밀리초). 사람은 누른 뒤 곧바로 다음 목표로 가므로 짧게. 화면이 바뀌길 기다리는 일은 쉼이 아니라 아래 기다림 함수가 한다
@@ -111,9 +116,9 @@ def plan_korail(state, cond):
         acts.append({"click": ".btnChange >> visible=true", "rest": r})
     else:
         if "dep" in changed:
-            acts += [{"click": start_btn, "rest": r}, {"click": 'a:text-is("%s") >> visible=true' % cond["dep"], "rest": r}]
+            acts += [{"click": start_btn, "rest": r}, {"station": cond["dep"], "rest": r}]
         if "arr" in changed:
-            acts += [{"click": end_btn, "rest": r}, {"click": 'a:text-is("%s") >> visible=true' % cond["arr"], "rest": r}]
+            acts += [{"click": end_btn, "rest": r}, {"station": cond["arr"], "rest": r}]
     if "day" in changed or "hour" in changed:
         acts += [{"click": "input[name=startDate]", "rest": r}]
         if "day" in changed:
@@ -308,6 +313,20 @@ def human_actions(p, steps, look=True, timing=None, t0=None):
         elif "scroll" in s:
             p.mouse.wheel(0, int(s["scroll"]))
             p.wait_for_timeout(random.randint(100, 250))
+        elif "station" in s:
+            # 역 고르기 창은 처음에 '주요역'만 보인다. 오산처럼 거기 없는 역은 검색칸에 쳐서 고른다(2026-11-17)
+            sel = 'a:text-is("%s") >> visible=true' % s["station"]
+            if not visible_within(sel, 1500):
+                press("input[name=searchTxt]")      # 가운데를 누른다(왼쪽 끝을 누르면 칸이 선택되지 않아 글자가 안 들어갔다)
+                p.wait_for_timeout(random.randint(300, 700))
+                p.keyboard.press("Control+A")        # 앞 조회에서 남은 글자를 덮어쓴다
+                typed(s["station"])
+                # 검색 결과의 역 이름은 강조 조각(<span>)으로 나뉘어 a:text-is 로는 안 잡힌다(2026-11-17 확인). 창 안의 같은 글자로 고른다
+                sel = '.type_tranin-station-pop_wrap >> text="%s" >> visible=true' % s["station"]
+                if not visible_within(sel, 5000):   # 80초 기다리지 말고 그 순간 화면 상태를 남기고 바로 실패한다
+                    raise RuntimeError("역 '%s' 검색 결과가 안 보임: %s" % (s["station"], p.evaluate(STATION_STATE_JS)))
+            press(sel)
+            rest_after(s.get("rest"))
         elif "click" in s or "type" in s:
             press(s.get("click") or s["type"], left="type" in s)
             if "type" in s:

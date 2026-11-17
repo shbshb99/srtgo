@@ -80,9 +80,9 @@ def build_actions(dep, arr, date, hour, today=None):
     r = [40, 160]   # 클릭 뒤 쉼(밀리초). 사람은 누른 뒤 곧바로 다음 목표로 간다(scrape_server.REST_MID 와 같게)
     steps = [
         {"click": "input[name=txtGoStart]", "rest": r},
-        {"click": 'a:text-is("%s") >> visible=true' % dep, "rest": r},
+        {"station": dep, "rest": r},
         {"click": "input[name=txtGoEnd]", "rest": r},
-        {"click": 'a:text-is("%s") >> visible=true' % arr, "rest": r},
+        {"station": arr, "rest": r},
         {"click": "input[name=startDate]", "rest": r},
     ]
     for _ in range(months_ahead):

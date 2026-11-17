@@ -63,8 +63,15 @@ def test_station_change_on_list_uses_station_buttons():
     p = ss.plan_korail(lst(start="서울", end="순천"), COND)
     assert p["changed"] == ["dep"]
     assert ".btn_pop-openStationPop >> nth=0" in clicks(p)
-    assert 'a:text-is("동탄") >> visible=true' in clicks(p)
+    assert {"station": "동탄", "rest": ss.REST_MID} in p["actions"]      # 주요역에 없으면 검색칸으로 찾는 단계
     assert ".btn_pop-openStationPop >> nth=1" not in clicks(p)
+
+
+def test_full_input_uses_station_step_for_both_stations():
+    # 오산처럼 '주요역' 목록에 없는 역은 그냥 누르면 80초 기다리다 실패했다(2026-11-17)
+    acts = hc.build_actions("오산", "서울", "20261123", 7, today=__import__("datetime").datetime(2026, 11, 17))
+    assert [a["station"] for a in acts if "station" in a] == ["오산", "서울"]
+    assert not any('text-is("오산")' in str(a.get("click")) for a in acts)
 
 
 def test_swapped_stations_use_swap_button():
