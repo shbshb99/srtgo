@@ -632,7 +632,14 @@ def reserve(train, special=False, chat_id=None, rail_type="KTX", creds=None):
         actions = build_reserve_actions(train, special, date, hour)
         smart = {"kind": "korail_list", "dep": train.dep_name, "arr": train.arr_name, "date": date, "hour": hour,
                  "after": build_reserve_actions(train, special, date, hour)[len(build_actions(train.dep_name, train.arr_name, date, hour)):]}
-        st = _state(actions, url=LIST_URL, query="reserve|%s|%f" % (train.train_no, _clock()), smart=smart)
+        try:
+            st = _state(actions, url=LIST_URL, query="reserve|%s|%f" % (train.train_no, _clock()), smart=smart)
+        except HumanReserveError as ex:
+            # 그 열차의 요금 칸을 못 찾아 멈췄으면 '예매'는 누르기 전이다 → 잡힌 것 없음, 대기를 이어 간다.
+            # (11-20 09:24 KTX 371 '매진임박' 이 누르기 직전 매진돼 80초 기다리다 '결과 모름'으로 대기를 멈췄다)
+            if not ex.definite and "span.num:text-is(" in str(ex) and ".price_box." in str(ex):
+                raise HumanReserveError("누르기 전에 자리가 없어졌습니다(매진)", definite=True) from ex
+            raise
         kind, text = classify_reserve_page(st)
         try:
             OUT_DIR.mkdir(parents=True, exist_ok=True)

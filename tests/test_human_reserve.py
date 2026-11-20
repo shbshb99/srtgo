@@ -1,6 +1,6 @@
 """코레일 웹 로그인·예약(결제 전 단계까지). 실제 코레일은 부르지 않고 가짜 화면 값으로 시험한다."""
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -10,10 +10,11 @@ from srtgo.ktx import AdultPassenger, ChildPassenger, Korail, Train
 
 
 def make_train(no="067", special=False):
+    d = (datetime.now() + timedelta(days=7)).strftime("%Y%m%d")   # 고정 날짜(10-30)는 지난 뒤 '지난 날짜' 로 시험이 깨졌다
     return Train({
         "h_trn_clsf_nm": "KTX", "h_trn_no": no, "h_dpt_rs_stn_nm": "서울", "h_arv_rs_stn_nm": "부산",
-        "h_dpt_dt": "20261030", "h_dpt_tm": "092800", "h_arv_dt": "20261030", "h_arv_tm": "123500",
-        "h_run_dt": "20261030", "h_rsv_psb_flg": "Y", "h_rsv_psb_nm": "예약가능",
+        "h_dpt_dt": d, "h_dpt_tm": "092800", "h_arv_dt": d, "h_arv_tm": "123500",
+        "h_run_dt": d, "h_rsv_psb_flg": "Y", "h_rsv_psb_nm": "예약가능",
         "h_gen_rsv_cd": "11", "h_spe_rsv_cd": "00", "h_wait_rsv_flg": "-2",
     })
 
@@ -163,6 +164,22 @@ def test_reserve_rejected_is_definite_and_unknown_is_not(fake_state):
     with pytest.raises(hc.HumanReserveError) as e:
         hc.reserve(make_train(), creds=("1", "pw"))
     assert not e.value.definite
+
+
+def test_seat_gone_before_click_is_definite_but_later_timeouts_are_not(monkeypatch, tmp_path):
+    # 11-20 09:24 KTX 371 '매진임박' 이 누르기 직전 매진 → 요금 칸을 80초 못 찾음 → 예전엔 '결과 모름'으로 대기를 멈췄다
+    monkeypatch.setattr(hc, "OUT_DIR", tmp_path)
+    monkeypatch.setattr(hc, "is_logged_in", lambda: True)
+    seat = ('통로 오류 502 TimeoutError: Locator.scroll_into_view_if_needed: Timeout 80000ms exceeded. '
+            'waiting for locator("li.tckList:has(span.num:text-is(\\"371\\")) .price_box.gen:has(.txt_price) a")')
+    later = '통로 오류 502 TimeoutError: waiting for locator("button.reservbtn >> visible=true")'
+    for msg, definite in ((seat, True), (later, False)):
+        def _state(*a, msg=msg, **k):
+            raise hc.HumanReserveError(msg, definite=False)
+        monkeypatch.setattr(hc, "_state", _state)
+        with pytest.raises(hc.HumanReserveError) as e:
+            hc.reserve(make_train(), creds=("1", "pw"))
+        assert e.value.definite is definite      # '예매' 단추 뒤에서 멈춘 건 여전히 '모름'(중복 예매 방지)
 
 
 def test_login_with_reuses_session_and_reports_reason(monkeypatch, tmp_path):
