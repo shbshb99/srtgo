@@ -110,6 +110,7 @@ def test_reserve_record_file_has_no_personal_values(monkeypatch, tmp_path):
     monkeypatch.setattr(hc, "OUT_DIR", tmp_path)
     monkeypatch.setattr(hc, "LOGIN_ID_MARK", tmp_path / "mark")
     monkeypatch.setattr(hc, "is_logged_in", lambda: True)
+    monkeypatch.setattr(hc, "_ppl", [1])
     monkeypatch.setattr(hc, "_state", lambda *a, **k: {
         "url": "https://www.korail.com/ticket/reservation/done", "body": "예약 완료 홍길동 님 결제 제한시간 17:30 1234567890"})
     from tests.test_human_reserve import make_train

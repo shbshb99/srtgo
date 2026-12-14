@@ -36,13 +36,14 @@ LOCK_WAIT = 20         # 다른 호출이 통로를 쓰는 중일 때 줄서서 
 READ_JS = r"""(async () => {
   const lis = [...document.querySelectorAll('li.tckList')];
   const c = s => s.replace(/\s+/g, ' ').replace(/ title=""/g, '').replace(/ href="#none"/g, '').replace(/> </g, '><');
-  return JSON.stringify({url: location.href, when: ((document.body.innerText.match(/\d{4}-\d{2}-\d{2}\([^)]\) \d{2}:\d{2}/) || [''])[0]), rows: lis.map(l => c(l.outerHTML))});
+  return JSON.stringify({url: location.href, when: ((document.body.innerText.match(/\d{4}-\d{2}-\d{2}\([^)]\) \d{2}:\d{2}/) || [''])[0]), rows: lis.map(l => c(l.outerHTML)), ppl: (document.querySelector('#labelple') || {}).value || ''});
 })()
 """
 
 _lock = threading.Lock()
 _pacer = HumanPacer()
 _last = [None]
+_ppl = [None]     # 마지막 조회 화면의 인원(어른 수). 크롬 프로필에 남아 다음 조회에도 이어진다(12-14 확인)
 _sleep = time.sleep
 _clock = time.monotonic
 
@@ -261,6 +262,7 @@ def fetch_list(dep, arr, date, hour):
         data = json.loads(raw)
     except ValueError as ex:
         raise HumanFetchError("읽은 결과가 JSON 이 아닙니다: " + raw[:120]) from ex
+    _ppl[0] = read_people(data.get("ppl"))
     try:
         OUT_DIR.mkdir(parents=True, exist_ok=True)
         (OUT_DIR / ("search_%s.html" % stamp)).write_text("\n".join(data.get("rows", [])), encoding="utf-8")
@@ -589,9 +591,30 @@ def _train_selector(train, special):
         str(train.train_no).strip(), box)
 
 
-def build_reserve_actions(train, special, date, hour, today=None):
-    """검색 화면을 사람처럼 다시 열고 그 열차의 요금 칸을 눌러 '예매'까지 누른다. 결제 버튼은 누르지 않는다."""
-    steps = build_actions(train.dep_name, train.arr_name, date, hour, today)
+def read_people(text):
+    """'총 2명' → 2. 못 읽으면 None."""
+    m = re.search(r"(\d+)\s*명", text or "")
+    return int(m.group(1)) if m else None
+
+
+def people_actions(current, want):
+    """목록 화면의 인원(어른)을 current → want 로 바꾸는 동작. 같으면 빈 목록.
+    적용 뒤 '선택하신 인원이 확실한가요?' 창이 뜨면 '예'(12-14 실제 화면 확인)."""
+    if current == want:
+        return []
+    btn = "증가" if want > current else "감소"
+    steps = [{"click": "a.btn_recom >> visible=true"}, {"wait": 600}]
+    steps += [{"click": '.personnel_pop_wrap button[title="어른 인원 %s 버튼"] >> visible=true' % btn, "rest": [120, 300]}] * abs(want - current)
+    steps += [{"click": '.personnel_pop_wrap button:text-is("적용") >> visible=true'},
+              {"click_if": '[role=dialog] button:text-is("예") >> visible=true', "timeout": 2000},
+              {"wait_for": "li.tckList", "timeout": 20000}]
+    return steps
+
+
+def build_reserve_actions(train, special, date, hour, today=None, people=()):
+    """검색 화면을 사람처럼 다시 열고 그 열차의 요금 칸을 눌러 '예매'까지 누른다. 결제 버튼은 누르지 않는다.
+    people 은 인원 바꾸는 동작(people_actions). 목록이 뜬 뒤 열차를 누르기 전에 한다."""
+    steps = build_actions(train.dep_name, train.arr_name, date, hour, today) + list(people)
     steps += [
         {"wait": 600},
         {"click": _train_selector(train, special)}, {"wait": 800},
@@ -626,7 +649,7 @@ def classify_reserve_page(st):
     return "unknown", body
 
 
-def reserve(train, special=False, chat_id=None, rail_type="KTX", creds=None):
+def reserve(train, special=False, chat_id=None, rail_type="KTX", creds=None, count=1):
     """선택한 열차를 웹에서 예약한다(결제 전 단계에서 멈춘다). 결제는 사람이 한다.
     WebReservation 을 돌려주거나 HumanReserveError(definite)를 던진다."""
     with _Held(HumanReserveError):
@@ -637,9 +660,12 @@ def reserve(train, special=False, chat_id=None, rail_type="KTX", creds=None):
             if not ok:
                 raise HumanReserveError("로그인 필요: " + str(why), definite=True)
         date, hour = train.dep_date, int(train.dep_time[:2])
-        actions = build_reserve_actions(train, special, date, hour)
+        if _ppl[0] is None:
+            raise HumanReserveError("화면의 인원을 아직 못 읽었습니다(다음 조회 뒤 다시 시도)", definite=True)
+        people = people_actions(_ppl[0] or 1, count)
+        actions = build_reserve_actions(train, special, date, hour, people=people)
         smart = {"kind": "korail_list", "dep": train.dep_name, "arr": train.arr_name, "date": date, "hour": hour,
-                 "after": build_reserve_actions(train, special, date, hour)[len(build_actions(train.dep_name, train.arr_name, date, hour)):]}
+                 "after": actions[len(build_actions(train.dep_name, train.arr_name, date, hour)):]}
         try:
             st = _state(actions, url=LIST_URL, query="reserve|%s|%f" % (train.train_no, _clock()), smart=smart)
         except HumanReserveError as ex:
@@ -648,6 +674,8 @@ def reserve(train, special=False, chat_id=None, rail_type="KTX", creds=None):
             if not ex.definite and "span.num:text-is(" in str(ex) and ".price_box." in str(ex):
                 raise HumanReserveError("누르기 전에 자리가 없어졌습니다(매진)", definite=True) from ex
             raise
+        if people:
+            _ppl[0] = count   # 화면 인원을 바꿨다(크롬 프로필에 남는다)
         kind, text = classify_reserve_page(st)
         try:
             OUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -670,7 +698,7 @@ def reserve(train, special=False, chat_id=None, rail_type="KTX", creds=None):
 
 def search_train(dep, arr, date=None, time=None, train_type="109", passengers=None,
                  include_no_seats=False, include_waiting_list=False):
-    """Korail.search_train 과 같은 값을 돌려준다(Train 목록). 로그인 없이 되고, 화면은 어른 1명 기준이라 passengers 는 쓰지 않는다."""
+    """Korail.search_train 과 같은 값을 돌려준다(Train 목록). 로그인 없이 되고, 화면 인원은 직전 예매 때 맞춘 값이 남고(read_people), passengers 는 쓰지 않는다."""
     from .ktx import NoResultsError, Train, TrainType
 
     now = datetime.now()

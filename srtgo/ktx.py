@@ -843,10 +843,10 @@ class Korail:
 
             if not reserving_seat:
                 raise human_client.HumanReserveError("웹 예약은 예약대기를 지원하지 않습니다", definite=True)
-            if cnt != 1 or not isinstance(passengers[0], AdultPassenger):
-                raise human_client.HumanReserveError("웹 예약은 어른 1명만 지원합니다", definite=True)
+            if not all(isinstance(p, AdultPassenger) for p in passengers) or not 1 <= cnt <= 9:
+                raise human_client.HumanReserveError("웹 예약은 어른 1~9명만 지원합니다", definite=True)
             return human_client.reserve(
-                train, special=is_special_seat, creds=(self.korail_id, self.korail_pw)
+                train, special=is_special_seat, creds=(self.korail_id, self.korail_pw), count=cnt
             )
 
         data = {

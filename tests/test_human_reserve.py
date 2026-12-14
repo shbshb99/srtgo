@@ -131,6 +131,7 @@ def fake_state(monkeypatch, tmp_path):
     monkeypatch.setattr(hc, "OUT_DIR", tmp_path)
     monkeypatch.setattr(hc, "LOGIN_ID_MARK", tmp_path / "mark")
     monkeypatch.setattr(hc, "is_logged_in", lambda: True)
+    monkeypatch.setattr(hc, "_ppl", [1])
     calls = []
 
     def run(page):
@@ -170,6 +171,7 @@ def test_seat_gone_before_click_is_definite_but_later_timeouts_are_not(monkeypat
     # 11-20 09:24 KTX 371 '매진임박' 이 누르기 직전 매진 → 요금 칸을 80초 못 찾음 → 예전엔 '결과 모름'으로 대기를 멈췄다
     monkeypatch.setattr(hc, "OUT_DIR", tmp_path)
     monkeypatch.setattr(hc, "is_logged_in", lambda: True)
+    monkeypatch.setattr(hc, "_ppl", [1])
     seat = ('통로 오류 502 TimeoutError: Locator.scroll_into_view_if_needed: Timeout 80000ms exceeded. '
             'waiting for locator("li.tckList:has(span.num:text-is(\\"371\\")) .price_box.gen:has(.txt_price) a")')
     later = '통로 오류 502 TimeoutError: waiting for locator("button.reservbtn >> visible=true")'
@@ -206,17 +208,39 @@ def test_login_with_reuses_session_and_reports_reason(monkeypatch, tmp_path):
     assert len(seq) == n
 
 
-def test_korail_reserve_goes_to_web_only_for_one_adult(monkeypatch):
+def test_korail_reserve_goes_to_web_for_adults(monkeypatch):
     monkeypatch.setenv("SRTGO_HUMAN_FETCH", "1")
     k = Korail("1234567890", "pw", auto_login=False)
     got = {}
-    monkeypatch.setattr(hc, "reserve", lambda train, special=False, creds=None: got.update(special=special, creds=creds) or "R")
+    monkeypatch.setattr(hc, "reserve", lambda train, special=False, creds=None, count=1: got.update(special=special, creds=creds, count=count) or "R")
     assert k.reserve(make_train(), passengers=[AdultPassenger(1)]) == "R"
-    assert got["creds"] == ("1234567890", "pw")
-    with pytest.raises(hc.HumanReserveError):
-        k.reserve(make_train(), passengers=[AdultPassenger(2)])
+    assert got["creds"] == ("1234567890", "pw") and got["count"] == 1
+    assert k.reserve(make_train(), passengers=[AdultPassenger(2)]) == "R" and got["count"] == 2
     with pytest.raises(hc.HumanReserveError):
         k.reserve(make_train(), passengers=[ChildPassenger(1)])
+
+
+def test_reserve_two_adults_changes_people_before_train(fake_state):
+    calls = fake_state({"url": "https://www.korail.com/ticket/reservation/done", "body": "예약이 완료 결제하기"})
+    hc.reserve(make_train(), creds=("1", "pw"), count=2)
+    acts = calls[0][1]
+    ups = [a for a in acts if "어른 인원 증가" in a.get("click", "")]
+    i_people = next(i for i, a in enumerate(acts) if a.get("click") == "a.btn_recom >> visible=true")
+    i_book = next(i for i, a in enumerate(acts) if "reservbtn" in a.get("click", ""))
+    assert len(ups) == 1 and i_people < i_book and hc._ppl[0] == 2
+
+
+def test_people_actions_and_read():
+    assert hc.people_actions(2, 2) == []
+    assert sum("감소" in a.get("click", "") for a in hc.people_actions(3, 1)) == 2
+    assert hc.read_people("총 2명") == 2 and hc.read_people("") is None
+
+
+def test_reserve_refuses_when_people_unknown(fake_state, monkeypatch):
+    fake_state({"url": "https://www.korail.com/ticket/reservation/done", "body": "예약이 완료"})
+    monkeypatch.setattr(hc, "_ppl", [None])
+    with pytest.raises(hc.HumanReserveError):
+        hc.reserve(make_train(), creds=("1", "pw"), count=1)
 
 
 def test_korail_login_uses_web_login(monkeypatch):
