@@ -482,3 +482,4 @@ def _no_real_selftest(request, monkeypatch):
         return
     from srtgo import selftest
     monkeypatch.setattr(selftest, "due", lambda *a, **k: False)
+    monkeypatch.setattr(selftest, "queue_fix", lambda *a, **k: False)   # 진짜 고치기 줄에 쓰지 않게

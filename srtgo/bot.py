@@ -2610,6 +2610,12 @@ class Bot(OpsMixin):
                         "계속 두드리면 계정이나 접속이 막힐 수 있어 멈춥니다. 직접 예매하시거나 사유를 확인한 뒤 새로 시작해 주세요.",
                         kb([[HOME]]),
                     )
+                    # 매진·잔여석 없음은 정상 경쟁이다. 그 밖의 거절(처음 보는 화면·창)은 고치는 쪽에 자동으로 맡긴다(현범 12-14)
+                    if not any(k in problem for k in ("매진", "잔여석", "로그인")):
+                        from . import selftest
+                        if await asyncio.to_thread(selftest.queue_fix, "예약이 3번 연속 거절되어 대기 멈춤: %s (%s)"
+                                                   % (problem[:200], w.headline())):
+                            await self._send(u.chat_id, "이 거절은 고치는 쪽(레노버)에 자동으로 맡겼습니다. 고쳐지면 새 버전이 자동 설치됩니다.")
                     return
             elif reserve_fails:
                 reserve_fails = 0
