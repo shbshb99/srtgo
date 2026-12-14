@@ -1,6 +1,6 @@
 {
-  "version": "2.2.2+ktx.31",
-  "wheel": "srtgo-2.2.2+ktx.31-py3-none-any.whl",
-  "sha256": "72558cfd01452609d68a7bfb1aa6786bbfb8011f1d11130df29b1f07bc84c749",
-  "notes": "웹 예약 어른 2명 이상 지원(예매 전에 화면 인원을 맞춤)"
+  "version": "2.2.2+ktx.32",
+  "wheel": "srtgo-2.2.2+ktx.32-py3-none-any.whl",
+  "sha256": "0e57c15677cb8d1805e194ee91c3b73429da4b8e3ef20a787386a2ddbfddf6ab",
+  "notes": "매일 미리 점검(12시간마다): 고장이면 한 줄 알리고 고치는 쪽에 자동으로 맡김"
 }
