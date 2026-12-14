@@ -473,3 +473,12 @@ def env(monkeypatch, fake_keyring, tmp_path):
         family=Phone(bot, tg, FAMILY, "엄마"),
         stranger=Phone(bot, tg, STRANGER, "홍길동", "gildong"),
     )
+
+
+@pytest.fixture(autouse=True)
+def _no_real_selftest(request, monkeypatch):
+    """봇 시험이 _ops_tick 을 돌 때 실제 코레일 조회(매일 점검)를 하지 않게 한다."""
+    if request.module.__name__.endswith("test_selftest"):
+        return
+    from srtgo import selftest
+    monkeypatch.setattr(selftest, "due", lambda *a, **k: False)

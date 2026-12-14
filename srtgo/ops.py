@@ -16,7 +16,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import korail_version, updater
+from . import korail_version, selftest, updater
 from .updater import read_json, remove, version_key, write_json
 
 log = logging.getLogger("srtgo.bot")
@@ -106,10 +106,35 @@ class OpsMixin:
         return task
 
     # --- 하트비트마다 ----------------------------------------------------
+    async def _selftest(self, home):
+        """매일 미리 점검(12시간마다). 고장이면 오너에게 한 줄, 고치기 줄에 자동 보고. 정상으로 돌아오면 한 줄."""
+        try:
+            before = (read_json(home / selftest.STATE_FILE) or {}).get("ok", True)
+            ok, why = await asyncio.to_thread(selftest.check)
+            if ok is None:   # 대기가 통로를 쓰는 중 → 10분 뒤 다시
+                selftest.mark(home, before, why, time.time() - selftest.EVERY_SECONDS + 600)
+                return
+            selftest.mark(home, ok, why)
+            log.info("매일 점검: %s %s", "정상" if ok else "고장", why)
+            if not ok and before:
+                queued = await asyncio.to_thread(selftest.queue_fix, why)
+                await self._send(self.owner_id, "매일 점검에서 고장을 찾았습니다: %s\n%s" % (
+                    why, "고치는 쪽(레노버)에 자동으로 맡겼습니다. 고쳐지면 새 버전이 자동 설치됩니다." if queued
+                    else "고치기 줄에 올리지 못했습니다. Claude 창에 이 글을 보내 주세요."))
+            elif ok and not before:
+                await self._send(self.owner_id, "매일 점검: 다시 정상입니다 (%s)" % why)
+        except Exception as ex:
+            log.warning("매일 점검 실패: %s", ex)
+        finally:
+            self._selftest_running = False
+
     async def _ops_tick(self):
         from .bot import kb
 
         home = self.ops_home
+        if not getattr(self, "_selftest_running", False) and selftest.due(home):
+            self._selftest_running = True
+            asyncio.get_running_loop().create_task(self._selftest(home))
         result = read_json(home / updater.RESULT_FILE)
         if result:
             remove(home / updater.RESULT_FILE)
