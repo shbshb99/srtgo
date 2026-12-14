@@ -1,6 +1,6 @@
 {
-  "version": "2.2.2+ktx.30",
-  "wheel": "srtgo-2.2.2+ktx.30-py3-none-any.whl",
-  "sha256": "14767dc15f3be13f7b0cce9e216cd7cab9943ce871ced301126ac84faebe0244",
-  "notes": "코레일 목록 화면이 바뀌어 열차가 0개로 나오던 것 고침, 조회 크롬 창을 화면 밖에 띄움"
+  "version": "2.2.2+ktx.31",
+  "wheel": "srtgo-2.2.2+ktx.31-py3-none-any.whl",
+  "sha256": "72558cfd01452609d68a7bfb1aa6786bbfb8011f1d11130df29b1f07bc84c749",
+  "notes": "웹 예약 어른 2명 이상 지원(예매 전에 화면 인원을 맞춤)"
 }
