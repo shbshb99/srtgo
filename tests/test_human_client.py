@@ -113,3 +113,14 @@ def test_bot_search_button_uses_human_path_without_login(env, monkeypatch):
 
     run(go())
     assert len(seen) == 1 and seen[0]["dep"] == "서울" and rail.searches == 0
+
+
+# 2026-12-14 바뀐 화면: h3 가 '동탄(06:56)' '순천(09:18)' 두 칸
+ROW_1214 = ('<li class="tckList clear "><div class="tck_inner"><div class="info_inner fl-l"><div class="info_box"><div class="tit_box type02"><div class="flag_wrap type2"><span class="train_sancheon_ticket "><span class="blind">KTX-산천</span></span><span class="num "> 661</span></div></div><div class="data_box right"><h3 class="txt_bk"><span>동탄(06:56)</span> → <span>순천(09:18)</span></h3><p class="s_txt">소요시간: 2시간 22분</p></div></div></div><div class="price_box fl-l gen "><div class="inner type02"><a><p class="txt_ch">일반실</p><p class="txt_price txt_bk">36,100원</p><p class="txt_gr">5%적립</p></a></div></div><div class="price_box fl-l spe sold_out_soon"><div class="inner type02"><a><p class="txt_ch">특실(매진임박)</p><p class="txt_price txt_bk">52,500원</p><p class="txt_gr">5%적립</p></a></div></div></div></li>')
+
+
+def test_parse_row_new_layout_20261214():
+    t = Train(hc.parse_row(ROW_1214, "20261215"))
+    assert (t.train_type_name, t.train_no) == ("KTX-산천", "661")
+    assert (t.dep_name, t.arr_name, t.dep_time, t.arr_time) == ("동탄", "순천", "065600", "091800")
+    assert t.has_general_seat() and t.reserve_possible == "Y"

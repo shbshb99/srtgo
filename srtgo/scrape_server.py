@@ -359,8 +359,12 @@ class HoldBrowser:
     def _open(self, profile, timeout):
         from scrapling.fetchers import StealthySession
         os.makedirs(profile_dir(profile), exist_ok=True)
+        # 창은 진짜 창 그대로 두되 화면 밖에 띄운다(현범 12-14 "모니터에 계속 떠 있어 못 쓰겠다"). 숨김 모드는 코레일이 잡기 쉽다.
+        # 최소화는 그리기가 멈춰 조회가 막힌다. 보이게 하려면 SRTGO_SHOW_BROWSER=1
+        flags = [] if os.environ.get("SRTGO_SHOW_BROWSER") == "1" else ["--window-position=-32000,-32000", "--window-size=1280,900"]
         self.sess = StealthySession(headless=False, real_chrome=True, user_data_dir=profile_dir(profile),
-                                    solve_cloudflare=True, network_idle=True, timeout=int(timeout) * 1000)
+                                    solve_cloudflare=True, network_idle=True, timeout=int(timeout) * 1000,
+                                    extra_flags=flags)
         self.sess.start()
         self.profile = profile
 

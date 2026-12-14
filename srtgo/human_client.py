@@ -7,6 +7,7 @@
 로그인(login)과 예약(reserve)도 같은 길로 웹 화면에 사람처럼 입력하고, 예약은 결제 전 단계에서 멈춘다. 결제는 사람이 한다.
 """
 import json
+import re
 import logging
 import os
 import threading
@@ -320,12 +321,19 @@ def parse_row(html, date):
     """열차 줄 HTML 하나를 Train 이 받는 dict 로 바꾼다. 못 읽으면 None."""
     p = _Row()
     p.feed(html)
-    if len(p.h3) < 3 or not p.num:
+    if not p.num:
         return None
-    dep, arr, span = p.h3[0], p.h3[1], p.h3[2].strip("()")
-    try:
-        dep_t, arr_t = [x.strip().replace(":", "") + "00" for x in span.split("~")]
-    except ValueError:
+    # 12-14 코레일 화면 바뀜: 예전 '동탄','순천','(06:56~09:18)' 세 칸 → 지금 '동탄(06:56)','순천(09:18)' 두 칸
+    two = [re.fullmatch(r"\s*(.+?)\s*\((\d{1,2}:\d{2})\)\s*", x) for x in p.h3[:2]]
+    if len(p.h3) == 2 and all(two):
+        (dep, dep_t), (arr, arr_t) = [(m.group(1), m.group(2).replace(":", "").zfill(4) + "00") for m in two]
+    elif len(p.h3) >= 3:
+        dep, arr, span = p.h3[0], p.h3[1], p.h3[2].strip("()")
+        try:
+            dep_t, arr_t = [x.strip().replace(":", "") + "00" for x in span.split("~")]
+        except ValueError:
+            return None
+    else:
         return None
     gen = next((b for b in p.boxes if "gen" in b["cls"]), None)
     spe = next((b for b in p.boxes if "spe" in b["cls"]), None)
